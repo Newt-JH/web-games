@@ -1,0 +1,975 @@
+<!-- Abyssal Worms — bioluminescent slither battle with bots + P2P rooms -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<style>
+  :root{
+    --abyss-0:#04101a; --abyss-1:#06141f; --abyss-2:#0a2230;
+    --line:#123040; --glow:#38e8d0; --ink:#bdeee8; --dim:#5f8c92;
+    --warn:#ff6b6b;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:var(--abyss-0);
+    font-family:"Space Grotesk",system-ui,sans-serif;color:var(--ink);
+    -webkit-user-select:none;user-select:none;touch-action:none}
+  canvas{display:block;position:fixed;inset:0}
+
+  .mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+
+  /* ---- HUD ---- */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+  .panel{position:absolute;background:rgba(6,20,31,.62);border:1px solid var(--line);
+    backdrop-filter:blur(6px);border-radius:14px;padding:12px 14px}
+  #stat{top:14px;left:14px;min-width:150px}
+  #stat .lab{font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim)}
+  #stat .val{font-size:30px;font-weight:700;color:var(--glow);line-height:1.05;
+    text-shadow:0 0 14px rgba(56,232,208,.45)}
+  #stat .sub{font-size:12px;color:var(--ink);margin-top:4px}
+  #board{top:14px;right:14px;min-width:188px}
+  #board h3{font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim);
+    margin-bottom:8px;font-weight:500}
+  .row{display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 0}
+  .row .rk{width:16px;color:var(--dim);text-align:right}
+  .row .dot{width:8px;height:8px;border-radius:50%;flex:none;box-shadow:0 0 8px currentColor}
+  .row .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row .sc{color:var(--ink)}
+  .row.me .nm{color:var(--glow);font-weight:700}
+
+  /* radar */
+  #radarWrap{bottom:16px;right:16px;width:128px;height:128px;padding:0;border-radius:50%}
+  #radar{width:100%;height:100%;display:block;border-radius:50%}
+
+  /* boost meter */
+  #boostWrap{bottom:18px;left:50%;transform:translateX(-50%);width:230px;height:8px;
+    padding:0;border-radius:6px;overflow:hidden;display:none}
+  #boost{height:100%;width:100%;background:linear-gradient(90deg,#1c5a52,var(--glow));
+    transform-origin:left;transition:transform .08s linear}
+
+  /* ---- menus ---- */
+  .overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(120% 90% at 50% 35%,rgba(10,40,55,.5),rgba(4,16,26,.94));
+    padding:20px}
+  .card{width:min(440px,92vw);background:rgba(6,20,31,.82);border:1px solid var(--line);
+    border-radius:22px;padding:30px 28px;box-shadow:0 30px 90px rgba(0,0,0,.6)}
+  .brand{display:flex;align-items:baseline;gap:10px;margin-bottom:4px}
+  .brand b{font-size:34px;font-weight:700;letter-spacing:-.02em}
+  .brand .sp{color:var(--glow);text-shadow:0 0 20px rgba(56,232,208,.5)}
+  .tag{color:var(--dim);font-size:13px;margin-bottom:22px;letter-spacing:.02em}
+  label{display:block;font-size:10px;letter-spacing:.2em;text-transform:uppercase;
+    color:var(--dim);margin:0 0 7px 2px}
+  input{width:100%;background:rgba(4,16,26,.7);border:1px solid var(--line);color:var(--ink);
+    border-radius:11px;padding:13px 14px;font-size:16px;font-family:inherit;outline:none}
+  input:focus{border-color:var(--glow);box-shadow:0 0 0 3px rgba(56,232,208,.12)}
+  .field{margin-bottom:16px}
+  .btn{width:100%;border:none;border-radius:11px;padding:14px;font-size:15px;font-weight:700;
+    font-family:inherit;cursor:pointer;transition:transform .08s,filter .15s;color:#04121a;
+    background:linear-gradient(135deg,#5fffe0,var(--glow))}
+  .btn:hover{filter:brightness(1.08)} .btn:active{transform:scale(.985)}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+  .btn.ghost:hover{border-color:var(--glow);color:var(--glow)}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .hint{font-size:11.5px;color:var(--dim);line-height:1.5;margin-top:14px}
+  .code{font-family:"JetBrains Mono",monospace;font-weight:700;color:var(--glow);
+    letter-spacing:.18em;font-size:26px;text-align:center;padding:14px;border:1px dashed var(--line);
+    border-radius:11px;margin:6px 0 14px;cursor:pointer}
+  .roster{font-size:12.5px;color:var(--ink);margin:10px 0;min-height:20px}
+  .roster span{color:var(--dim)}
+  .err{color:var(--warn);font-size:12px;margin-top:10px;min-height:16px}
+  .deadscore{font-size:54px;font-weight:700;color:var(--glow);text-align:center;
+    text-shadow:0 0 22px rgba(56,232,208,.45);line-height:1}
+  .deadlab{text-align:center;color:var(--dim);font-size:11px;letter-spacing:.2em;
+    text-transform:uppercase;margin-bottom:20px}
+  .hidden{display:none!important}
+  .touchonly{display:none}
+  @media (pointer:coarse){ .touchonly{display:block} }
+
+  /* boost button (touch devices) */
+  #boostBtn{position:fixed;right:18px;bottom:158px;width:74px;height:74px;border-radius:50%;
+    z-index:6;border:1px solid var(--line);background:rgba(6,20,31,.7);backdrop-filter:blur(6px);
+    color:var(--glow);font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:13px;
+    letter-spacing:.08em;-webkit-tap-highlight-color:transparent}
+  #boostBtn:active{background:rgba(56,232,208,.25);box-shadow:0 0 24px rgba(56,232,208,.4)}
+
+  /* rotate prompt: touch device held in portrait */
+  #rotate{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;
+    flex-direction:column;gap:18px;background:rgba(4,16,26,.97);text-align:center;padding:30px}
+  #rotate .ph{width:54px;height:92px;border:3px solid var(--glow);border-radius:12px;
+    animation:tilt 1.6s ease-in-out infinite;box-shadow:0 0 24px rgba(56,232,208,.3)}
+  @keyframes tilt{0%,20%{transform:rotate(0)}55%,80%{transform:rotate(90deg)}100%{transform:rotate(90deg)}}
+  #rotate p{color:var(--ink);font-size:16px;font-weight:500}
+  #rotate small{color:var(--dim);font-size:12px}
+  @media (pointer:coarse) and (orientation:portrait){ #rotate{display:flex} }
+  @media (prefers-reduced-motion:reduce){ #rotate .ph{animation:none;transform:rotate(90deg)} }
+
+  /* compact HUD for landscape phones (short viewport height) */
+  @media (max-height:480px){
+    #stat{top:8px;left:8px;min-width:0;padding:6px 10px}
+    #stat .val{font-size:20px}
+    #stat .sub{font-size:10px}
+    #board{top:8px;right:8px;min-width:130px;padding:6px 10px}
+    .row{font-size:10.5px;padding:1px 0}
+    #radarWrap{width:76px;height:76px;bottom:10px;right:12px}
+    #boostWrap{width:140px;bottom:10px}
+    #boostBtn{right:100px;bottom:14px;width:60px;height:60px}
+    .card{padding:18px 18px;max-height:92vh;overflow:auto}
+    .brand b{font-size:24px}
+    .tag{margin-bottom:12px}
+    .field{margin-bottom:10px}
+    input{padding:9px 12px}
+    .btn{padding:10px}
+  }
+
+  /* compact HUD on small screens */
+  @media (max-width:640px){
+    #stat{top:10px;left:10px;min-width:0;padding:8px 12px}
+    #stat .val{font-size:22px}
+    #stat .sub{font-size:11px}
+    #board{top:10px;right:10px;min-width:138px;padding:8px 10px}
+    .row{font-size:11px;padding:2px 0}
+    #radarWrap{width:88px;height:88px;bottom:12px;right:14px}
+    #boostWrap{width:160px;bottom:12px}
+    #boostBtn{right:14px;bottom:116px;width:66px;height:66px}
+    .card{padding:24px 20px}
+    .brand b{font-size:28px}
+  }
+</style>
+
+<canvas id="game"></canvas>
+
+<div id="rotate">
+  <div class="ph"></div>
+  <p>가로 모드로 돌려주세요</p>
+  <small>이 게임은 가로 화면에 맞춰 설계됐어요</small>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="stat" class="panel">
+    <div class="lab">Length</div>
+    <div class="val mono" id="lenVal">0</div>
+    <div class="sub">Rank <b id="rankVal" class="mono">–</b></div>
+  </div>
+  <div id="board" class="panel">
+    <h3>Rank List</h3>
+    <div id="rows"></div>
+  </div>
+  <div id="radarWrap" class="panel"><canvas id="radar" width="128" height="128"></canvas></div>
+  <div id="boostWrap" class="panel"><div id="boost"></div></div>
+  <button id="boostBtn" class="touchonly">BOOST</button>
+</div>
+
+<!-- start menu -->
+<div id="menu" class="overlay">
+  <div class="card">
+    <div class="brand"><b>지렁이<span class="sp">.ai</span></b></div>
+    <div class="tag">유영하고, 먹고, 길을 끊어라.</div>
+    <div class="field">
+      <label>닉네임</label>
+      <input id="nameIn" maxlength="14" placeholder="diver_01" autocomplete="off">
+    </div>
+    <button class="btn" id="soloBtn">솔로 플레이</button>
+    <div class="split">
+      <button class="btn ghost" id="hostBtn">방 만들기</button>
+      <button class="btn ghost" id="joinBtn">방 참가</button>
+    </div>
+  </div>
+</div>
+
+<!-- host lobby -->
+<div id="host" class="overlay hidden">
+  <div class="card">
+    <div class="brand"><b>방이 <span class="sp">열렸어요</span></b></div>
+    <div class="tag">이 코드를 친구에게 공유하세요. 최대 8명, 빈자리는 봇이 채웁니다.</div>
+    <div class="code" id="hostCode" title="눌러서 복사">·····</div>
+    <div class="roster" id="hostRoster"><span>잠수부를 기다리는 중…</span></div>
+    <button class="btn" id="hostStart">입수 시작</button>
+    <button class="btn ghost" id="hostBack" style="margin-top:10px">뒤로</button>
+    <div class="err" id="hostErr"></div>
+  </div>
+</div>
+
+<!-- join -->
+<div id="join" class="overlay hidden">
+  <div class="card">
+    <div class="brand"><b>방 <span class="sp">참가하기</span></b></div>
+    <div class="tag">호스트의 방 코드를 입력하면 같은 심해로 들어갑니다.</div>
+    <div class="field">
+      <label>방 코드</label>
+      <input id="codeIn" maxlength="5" placeholder="ABCDE" autocomplete="off"
+        style="text-transform:uppercase;letter-spacing:.18em;font-family:'JetBrains Mono',monospace">
+    </div>
+    <button class="btn" id="joinGo">접속</button>
+    <button class="btn ghost" id="joinBack" style="margin-top:10px">뒤로</button>
+    <div class="err" id="joinErr"></div>
+  </div>
+</div>
+
+<!-- death -->
+<div id="dead" class="overlay hidden">
+  <div class="card">
+    <div class="deadlab">Game Over</div>
+    <div class="deadscore mono" id="deadScore">0</div>
+    <div class="deadlab" style="margin-top:6px">최종 길이</div>
+    <button class="btn" id="respawn" style="margin-top:8px">다시 플레이</button>
+    <button class="btn ghost" id="quit" style="margin-top:10px">나가기</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================ CONFIG */
+const W = 4600;                 // world is a circle of this diameter
+const R_WORLD = W/2;
+const FOOD_TARGET = 520;
+const BOT_TARGET = 18;
+const MAX_GUESTS = 7;          // host + 7 = 8 players
+const BASE_SPEED = 2.7;
+const BOOST_MUL = 1.92;
+const NAMES = ["심연","해류","발광체","아귀","해초","뻘","염수","메아리","해구","곰치",
+  "분출구","잔광","어둠","불씨","코발트","산호","오징어","조수","맨틀","흑조","문어","빙어"];
+const COLORS = ["#38e8d0","#ff5fa2","#b6ff5f","#9b6bff","#ffb347","#4da6ff","#ff6b6b","#5fffc1",
+  "#ffe14d","#7af0ff","#ff8be0"];
+
+/* ============================================================ STATE */
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+const radar = document.getElementById('radar'), rctx = radar.getContext('2d');
+let DPR=1, VW=0, VH=0;
+function resize(){
+  DPR=Math.min(2,window.devicePixelRatio||1);
+  VW=innerWidth; VH=innerHeight;
+  cv.width=VW*DPR; cv.height=VH*DPR; cv.style.width=VW+'px'; cv.style.height=VH+'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+addEventListener('resize',resize); resize();
+
+let role='solo';                // 'solo' | 'host' | 'guest'
+let running=false;
+const worms=new Map();          // id -> worm
+let foods=[];                   // {x,y,r,c,big}
+let myId='you';
+let myName='잠수부';
+const cam={x:0,y:0,zoom:1};
+let frame=0;
+
+/* net */
+let peer=null, conns=[], hostConn=null;
+let netState=null;              // guest: last snapshot from host
+let guestWasAlive=false, guestLastScore=0;
+let lastInputSent=0, lastBroadcast=0;
+
+/* input */
+const pointer={x:innerWidth/2,y:innerHeight/2-60,active:false};
+let boosting=false;
+
+/* ============================================================ HELPERS */
+const rand=(a,b)=>a+Math.random()*(b-a);
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const TAU=Math.PI*2;
+function angLerp(a,b,t){let d=((b-a+Math.PI)%TAU)-Math.PI; if(d<-Math.PI)d+=TAU; return a+d*t;}
+function shortId(){let s="";for(let i=0;i<5;i++)s+="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random()*32)];return s;}
+function radiusFor(mass){return 6+Math.sqrt(mass)*0.78;}
+function segCountFor(mass){return Math.floor(clamp(14+mass*0.55,14,230));}
+function inWorld(x,y){const dx=x,dy=y;return Math.hypot(dx,dy)<R_WORLD;}
+
+/* ============================================================ WORM */
+function zoomForMass(m){return clamp(1.05-Math.sqrt(m||10)/160,0.55,1.05);}
+function viewMarginFor(o){ // estimated screen half-diagonal in world units + buffer
+  return 820/zoomForMass(o.mass);
+}
+function spawnPoint(){
+  // phase 1: keep distance from everyone. phase 2: relax bots but
+  // never compromise staying outside every human player's view.
+  const margins=[420,180];
+  let best=null,bestScore=-1;
+  for(const mBot of margins){
+    for(let t=0;t<48;t++){
+      const a=rand(0,TAU), r=rand(R_WORLD*0.15,R_WORLD*0.72);
+      const x=Math.cos(a)*r, y=Math.sin(a)*r;
+      let ok=true, hMin=1e9;
+      for(const o of worms.values()){
+        if(!o.alive)continue;
+        const d=Math.hypot(o.x-x,o.y-y);
+        if(d<(o.isBot?mBot:viewMarginFor(o))){ok=false;}
+        if(!o.isBot&&d<hMin)hMin=d;
+      }
+      if(ok)return{x,y};
+      if(hMin>bestScore){bestScore=hMin;best={x,y};}
+    }
+  }
+  return best||{x:0,y:0};   // fallback: farthest from any human we saw
+}
+function makeWorm(id,name,color,isBot,startMass){
+  const p=spawnPoint();
+  const m = startMass!=null ? startMass : rand(10,16);
+  const w={
+    id,name,color,isBot,isPlayer:id===myId,alive:true,
+    x:p.x,y:p.y,angle:rand(0,TAU),targetAngle:rand(0,TAU),
+    mass:m,speed:BASE_SPEED,boosting:false,boostFx:0,r:radiusFor(m),
+    dispLen:segCountFor(m)*radiusFor(m)*0.62,
+    path:[{x:p.x,y:p.y}],segs:[],score:Math.floor(m),
+    ai:{t:0,goal:null,mode:'feed',aggro:rand(0.2,1),skill:rand(0.25,1),tick:0},
+    input:{a:rand(0,TAU),b:false}   // for remote/guest worms on host
+  };
+  if(m>25) prefillPath(w); else buildSegments(w);
+  return w;
+}
+// give a worm a trailing body immediately (so it doesn't grow out from a dot)
+function prefillPath(w){
+  const bodyLen=segCountFor(w.mass)*radiusFor(w.mass)*0.62;
+  const step=4, n=Math.ceil(bodyLen/step)+8;
+  let x=w.x,y=w.y,a=w.angle+Math.PI;   // trail extends behind the head
+  w.path=[{x,y}];
+  for(let i=0;i<n;i++){
+    a+=rand(-0.06,0.06);
+    x+=Math.cos(a)*step; y+=Math.sin(a)*step;
+    // keep the trail inside the arena
+    if(Math.hypot(x,y)>R_WORLD*0.95){a+=Math.PI; x+=Math.cos(a)*step*2; y+=Math.sin(a)*step*2;}
+    w.path.push({x,y});
+  }
+  buildSegments(w);
+}
+function addBot(startMass){
+  let id='bot'+Math.random().toString(36).slice(2,7);
+  const nm=NAMES[Math.floor(Math.random()*NAMES.length)];
+  const c=COLORS[Math.floor(Math.random()*COLORS.length)];
+  worms.set(id,makeWorm(id,nm,c,true,startMass));
+}
+
+/* sample body segment positions by walking the recorded path.
+   length comes from w.dispLen (smoothly animated) so growth extends
+   from the head while the tail stays anchored. */
+function buildSegments(w){
+  const r=radiusFor(w.mass);
+  const spacing=r*0.62;
+  const len = w.dispLen!=null ? w.dispLen : segCountFor(w.mass)*spacing;
+  const n=Math.max(8,Math.floor(len/spacing));
+  const path=w.path, segs=w.segs; segs.length=0;
+  segs.push({x:path[0].x,y:path[0].y});
+  let need=spacing, i=0, acc=0;
+  let px=path[0].x, py=path[0].y;
+  while(segs.length<n && i<path.length-1){
+    const nx=path[i+1].x, ny=path[i+1].y;
+    let dx=nx-px, dy=ny-py, d=Math.hypot(dx,dy);
+    if(d<1e-4){i++;px=nx;py=ny;continue;}
+    if(acc+d>=need){
+      const t=(need-acc)/d;
+      const sx=px+dx*t, sy=py+dy*t;
+      segs.push({x:sx,y:sy});
+      px=sx;py=sy;acc=0;need=spacing;
+    }else{acc+=d;px=nx;py=ny;i++;}
+  }
+  while(segs.length<n) segs.push({x:path[path.length-1].x,y:path[path.length-1].y});
+  w.r=r;
+}
+
+function botThink(w){
+  const ai=w.ai;
+  // 1) wall avoidance — steer back inward, hardest priority
+  const dist=Math.hypot(w.x,w.y);
+  if(dist>R_WORLD*0.80){
+    w.targetAngle=Math.atan2(-w.y,-w.x)+rand(-0.25,0.25);
+    w.input.b=false; ai.t=Math.min(ai.t,4); return;
+  }
+  // 2) scan neighbours: blocking body, biggest threat, nearest prey
+  const lookR=w.r+18+w.speed*7;
+  const ax=w.x+Math.cos(w.angle)*lookR, ay=w.y+Math.sin(w.angle)*lookR;
+  let blocked=false, blockAng=0, threat=null, td=1e9, prey=null, pd=1e9;
+  for(const o of worms.values()){
+    if(o===w||!o.alive)continue;
+    const dx=o.x-w.x, dy=o.y-w.y, d=Math.hypot(dx,dy);
+    if(d<lookR+o.r+220){
+      const step=Math.max(1,(o.segs.length/26)|0);
+      for(let k=0;k<o.segs.length;k+=step){
+        const s=o.segs[k];
+        if((s.x-ax)**2+(s.y-ay)**2<(w.r+o.r+12)**2){
+          blocked=true; blockAng=Math.atan2(s.y-w.y,s.x-w.x); break;
+        }
+      }
+    }
+    // a bigger worm whose head is near and pointed at me = threat
+    if(o.mass>w.mass*1.08 && d<360 && d<td){
+      const toMe=Math.atan2(w.y-o.y,w.x-o.x);
+      const da=Math.abs(((toMe-o.angle+Math.PI)%TAU)-Math.PI);
+      if(da<1.2){ threat=o; td=d; }
+    }
+    // a smaller worm nearby = potential prey
+    if(o.mass<w.mass*0.7 && d<460 && d<pd){ prey=o; pd=d; }
+  }
+  // 3) something dead ahead -> peel away from it
+  if(blocked){
+    const turn=(((blockAng-w.angle+Math.PI)%TAU)-Math.PI)>0?-1:1;
+    w.targetAngle=w.angle+turn*1.2;
+    w.input.b=false; ai.t=6; return;
+  }
+  // 4) flee bigger worms (skill decides how cleanly they dodge)
+  if(threat){
+    ai.mode='flee';
+    const away=Math.atan2(w.y-threat.y,w.x-threat.x);
+    w.targetAngle=away+(0.5-ai.skill)*0.8;
+    w.input.b = td<w.r*8 && w.mass>22;
+    return;
+  }
+  // 5) hunt smaller worms: aim at where the prey is going, to cut it off
+  if(prey && w.mass>40 && ai.aggro>0.45){
+    ai.mode='hunt';
+    const lead=Math.min(70,pd/Math.max(1,w.speed))*ai.skill;
+    const tx=prey.x+Math.cos(prey.angle)*prey.speed*lead;
+    const ty=prey.y+Math.sin(prey.angle)*prey.speed*lead;
+    w.targetAngle=Math.atan2(ty-w.y,tx-w.x);
+    w.input.b = pd<300 && w.mass>30 && Math.random()<0.5*ai.aggro;
+    return;
+  }
+  // 6) feed: head to the nearest food, weighting corpse/big pellets
+  ai.t--;
+  if(ai.t<=0 || !ai.goal){
+    ai.t=Math.floor(rand(16,38));
+    ai.mode='feed';
+    let best=null,bd=1e9;
+    for(let i=0;i<foods.length;i++){
+      const f=foods[i];
+      const d=(f.x-w.x)**2+(f.y-w.y)**2;
+      const score=d*(f.big?0.5:1);   // big food looks closer than it is
+      if(score<bd){bd=score;best=f;}
+    }
+    ai.goal=best;
+    w.input.b = w.mass>70 && ai.aggro>0.6 && Math.random()<0.18;
+  }
+  if(ai.goal) w.targetAngle=Math.atan2(ai.goal.y-w.y,ai.goal.x-w.x);
+  else w.targetAngle=w.angle+rand(-0.25,0.25);
+}
+
+function stepWorm(w,dt){
+  if(!w.alive)return;
+  // steering
+  if(w.isBot){ botThink(w); w.boosting=!!w.input.b && w.mass>14; }
+  else if(w.isPlayer && role!=='guest'){
+    const wx=cam.x+(pointer.x-VW/2)/cam.zoom, wy=cam.y+(pointer.y-VH/2)/cam.zoom;
+    w.targetAngle=Math.atan2(wy-w.y,wx-w.x);
+    w.boosting=boosting && w.mass>14;
+  }else{ // remote human on host
+    w.targetAngle=w.input.a; w.boosting=!!w.input.b && w.mass>14;
+  }
+  w.angle=angLerp(w.angle,w.targetAngle,0.22*dt);
+
+  let spd=BASE_SPEED*(w.boosting?BOOST_MUL:1);
+  spd*=1-clamp((w.mass-200)/1400,0,0.35); // big worms a touch slower
+  w.speed=spd;
+  w.x+=Math.cos(w.angle)*spd*dt;
+  w.y+=Math.sin(w.angle)*spd*dt;
+
+  // boost cost -> drop food
+  if(w.boosting){
+    w.boostFx=Math.min(1,w.boostFx+0.2*dt);
+    w.mass-=0.16*dt;
+    if(frame%6===0){
+      const tail=w.segs[w.segs.length-1]||w;
+      foods.push({x:tail.x+rand(-6,6),y:tail.y+rand(-6,6),r:rand(2.6,3.6),
+        c:w.color,big:false,m:0.4,v:6});
+    }
+  }else w.boostFx=Math.max(0,w.boostFx-0.1*dt);
+
+  // record path (front = head)
+  w.path.unshift({x:w.x,y:w.y});
+
+  // smooth length: grow at head speed → tail stays anchored while the
+  // front advances; shrink (boost) eases the tail forward instead
+  const targetLen=segCountFor(w.mass)*radiusFor(w.mass)*0.62;
+  if(w.dispLen==null)w.dispLen=targetLen;
+  if(w.dispLen<targetLen) w.dispLen=Math.min(targetLen,w.dispLen+w.speed*dt);
+  else if(w.dispLen>targetLen) w.dispLen=Math.max(targetLen,w.dispLen-w.speed*0.6*dt);
+
+  const maxPts=Math.ceil(w.dispLen/1.4)+60;
+  if(w.path.length>maxPts) w.path.length=maxPts;
+  buildSegments(w);
+  w.score=Math.floor(w.mass);
+
+  // wall death
+  if(!inWorld(w.x,w.y)) killWorm(w);
+}
+
+function killWorm(w){
+  if(!w.alive)return;
+  w.alive=false;
+  // leave the body's silhouette behind: one pellet per segment, exact positions
+  const r=w.r||radiusFor(w.mass);
+  for(let i=0;i<w.segs.length;i++){
+    const s=w.segs[i];
+    foods.push({x:s.x,y:s.y,r:clamp(r*0.42,3,7),c:w.color,big:true,m:0.5,v:40});
+  }
+  if(w.isPlayer && role!=='guest') onPlayerDead(w.score);
+}
+
+/* collisions: head vs other bodies */
+function collisions(){
+  const list=[...worms.values()].filter(w=>w.alive);
+  for(const w of list){
+    const hx=w.x,hy=w.y,hr=w.r*0.86;
+    for(const o of list){
+      if(o===w)continue;
+      const rr=(hr+o.r)**2;
+      // coarse check
+      if((o.x-hx)**2+(o.y-hy)**2 > (o.r*o.r + 400000)) {
+        // still might be long; check via segs but skip if clearly far
+      }
+      const step=Math.max(1,Math.floor(o.segs.length/120));
+      for(let k=2;k<o.segs.length;k+=step){
+        const s=o.segs[k];
+        if((s.x-hx)**2+(s.y-hy)**2<rr){
+          // no instant mass — the victim's body becomes edible pellets
+          killWorm(w);
+          break;
+        }
+      }
+      if(!w.alive)break;
+    }
+  }
+}
+
+/* eating food */
+function eat(){
+  // let pellets settle before they can be magneted (kills don't slurp instantly)
+  for(const f of foods) if(f.v>0) f.v--;
+  for(const w of worms.values()){
+    if(!w.alive)continue;
+    const reach=(w.r+22);
+    for(let i=foods.length-1;i>=0;i--){
+      const f=foods[i];
+      const d2=(f.x-w.x)**2+(f.y-w.y)**2;
+      if(d2<reach*reach){
+        w.mass+=f.m!=null?f.m:0.45;
+        foods.splice(i,1);
+      }else if(f.v<=0 && d2<(reach*2.6)**2){
+        // subtle pull only once settled
+        f.x+=(w.x-f.x)*0.03; f.y+=(w.y-f.y)*0.03;
+      }
+    }
+  }
+}
+
+function topUp(){
+  while(foods.length<FOOD_TARGET){
+    const p=spawnPoint();
+    foods.push({x:p.x,y:p.y,r:rand(2.4,3.8),c:COLORS[(Math.random()*COLORS.length)|0],big:false,m:0.45,v:0});
+  }
+  let bots=[...worms.values()].filter(w=>w.isBot).length;
+  let alive=[...worms.values()].filter(w=>w.isBot&&w.alive).length;
+  while(alive<BOT_TARGET){
+    // newcomers are small by default; occasionally mid-size, but always
+    // below the current 5th-place score so they never pop into the rank list
+    let m;
+    if(Math.random()<0.25){
+      const scores=[...worms.values()].filter(x=>x.alive).map(x=>x.score).sort((a,b)=>b-a);
+      const fifth=scores[4]||0;
+      const cap=Math.min(120, fifth-20);
+      m = cap>40 ? rand(40,cap) : undefined;
+    }
+    addBot(m);
+    alive++;
+  }
+  // clean dead bots after a moment
+  for(const[id,w]of worms){ if(w.isBot&&!w.alive){ w.deadT=(w.deadT||0)+1; if(w.deadT>40)worms.delete(id);} }
+}
+
+/* ============================================================ SIM LOOP */
+let last=performance.now();
+function sim(dt){
+  frame++;
+  if(role!=='guest'){
+    for(const w of worms.values()) stepWorm(w,dt);
+    eat(); collisions(); topUp();
+  }
+  // camera follows my worm
+  let me = role==='guest' ? (netState&&netState.worms.find(x=>x.id===myId)) : worms.get(myId);
+  if(me){
+    cam.x+=(me.x-cam.x)*0.12; cam.y+=(me.y-cam.y)*0.12;
+    const m = me.mass||me.score||10;
+    const target=clamp(1.05-Math.sqrt(m)/160,0.55,1.05);
+    cam.zoom+=(target-cam.zoom)*0.05;
+  }
+}
+
+/* ============================================================ RENDER */
+let bgGrad=null;
+function render(){
+  ctx.clearRect(0,0,VW,VH);
+  // background
+  ctx.fillStyle="#04101a"; ctx.fillRect(0,0,VW,VH);
+
+  ctx.save();
+  ctx.translate(VW/2,VH/2); ctx.scale(cam.zoom,cam.zoom); ctx.translate(-cam.x,-cam.y);
+
+  drawGrid();
+  drawBoundary();
+
+  const renderWorms = role==='guest' && netState ? netState.worms : [...worms.values()];
+  const renderFood  = role==='guest' && netState ? netState.food  : foods;
+
+  // food
+  for(const f of renderFood){
+    if(!onScreen(f.x,f.y,20))continue;
+    ctx.beginPath(); ctx.arc(f.x,f.y,(f.r||3)*2.1,0,TAU);
+    ctx.fillStyle=hexA(f.c||"#7af0ff",.12); ctx.fill();
+    ctx.beginPath(); ctx.arc(f.x,f.y,f.r||3,0,TAU);
+    ctx.fillStyle=f.c||"#7af0ff"; ctx.fill();
+  }
+
+  // worms (dead ones skipped)
+  for(const w of renderWorms){
+    if(w.alive===false)continue;
+    drawWorm(w);
+  }
+  ctx.restore();
+  drawRadar(renderWorms);
+  updateHUD(renderWorms);
+}
+function onScreen(x,y,pad){
+  const sx=(x-cam.x)*cam.zoom+VW/2, sy=(y-cam.y)*cam.zoom+VH/2;
+  return sx>-pad&&sx<VW+pad&&sy>-pad&&sy<VH+pad;
+}
+function drawGrid(){
+  const step=180;
+  const x0=cam.x-VW/cam.zoom/2-step, x1=cam.x+VW/cam.zoom/2+step;
+  const y0=cam.y-VH/cam.zoom/2-step, y1=cam.y+VH/cam.zoom/2+step;
+  ctx.lineWidth=1/cam.zoom; ctx.strokeStyle="rgba(18,48,64,.55)";
+  ctx.beginPath();
+  for(let x=Math.floor(x0/step)*step;x<x1;x+=step){ctx.moveTo(x,y0);ctx.lineTo(x,y1);}
+  for(let y=Math.floor(y0/step)*step;y<y1;y+=step){ctx.moveTo(x0,y);ctx.lineTo(x1,y);}
+  ctx.stroke();
+}
+function drawBoundary(){
+  ctx.beginPath(); ctx.arc(0,0,R_WORLD,0,TAU);
+  ctx.lineWidth=6/cam.zoom; ctx.strokeStyle="rgba(255,107,107,.5)";
+  ctx.shadowColor="rgba(255,107,107,.6)"; ctx.shadowBlur=24; ctx.stroke();
+  ctx.shadowBlur=0;
+}
+function drawWorm(w){
+  const segs=w.segs; if(!segs||segs.length<2)return;
+  if(!onScreen(w.x,w.y,200+w.r*4))return;
+  const r=w.r||radiusFor(w.mass||10);
+  // glow pass
+  ctx.lineCap="round"; ctx.lineJoin="round";
+  ctx.beginPath(); ctx.moveTo(segs[0].x,segs[0].y);
+  for(let i=1;i<segs.length;i++)ctx.lineTo(segs[i].x,segs[i].y);
+  ctx.strokeStyle=hexA(w.color,.16); ctx.lineWidth=r*2.9; ctx.stroke();
+  // body
+  ctx.strokeStyle=w.color; ctx.lineWidth=r*2;
+  ctx.shadowColor=w.color; ctx.shadowBlur=w.boosting||w.boostFx>0?18:9; ctx.stroke();
+  ctx.shadowBlur=0;
+  // inner core
+  ctx.strokeStyle=hexA("#ffffff",.20); ctx.lineWidth=r*0.8; ctx.stroke();
+  // head
+  const h=segs[0], a=w.angle||0;
+  ctx.beginPath(); ctx.arc(h.x,h.y,r*1.04,0,TAU); ctx.fillStyle=w.color; ctx.fill();
+  // eyes
+  const er=r*0.34, ox=Math.cos(a)*r*0.35, oy=Math.sin(a)*r*0.35;
+  const px=-Math.sin(a)*r*0.55, py=Math.cos(a)*r*0.55;
+  for(const s of [1,-1]){
+    ctx.beginPath(); ctx.arc(h.x+ox+px*s,h.y+oy+py*s,er,0,TAU);
+    ctx.fillStyle="#fff"; ctx.fill();
+    ctx.beginPath(); ctx.arc(h.x+ox*1.5+px*s,h.y+oy*1.5+py*s,er*0.52,0,TAU);
+    ctx.fillStyle="#04101a"; ctx.fill();
+  }
+  // name
+  if(cam.zoom>0.6){
+    ctx.font="600 "+(13/cam.zoom)+"px 'Space Grotesk',sans-serif";
+    ctx.textAlign="center"; ctx.fillStyle=hexA(w.color,.85);
+    ctx.fillText(w.name,h.x,h.y-r-8/cam.zoom);
+  }
+}
+function drawRadar(list){
+  rctx.clearRect(0,0,128,128);
+  rctx.fillStyle="rgba(6,20,31,.7)"; rctx.beginPath();rctx.arc(64,64,64,0,TAU);rctx.fill();
+  rctx.strokeStyle="rgba(18,48,64,.9)";rctx.lineWidth=1;rctx.beginPath();rctx.arc(64,64,62,0,TAU);rctx.stroke();
+  const sc=58/R_WORLD;
+  for(const w of list){
+    if(w.alive===false)continue;
+    const rx=64+w.x*sc, ry=64+w.y*sc;
+    const me=w.id===myId;
+    rctx.beginPath();rctx.arc(rx,ry,me?3.4:2,0,TAU);
+    rctx.fillStyle=me?"#fff":w.color;rctx.fill();
+  }
+}
+
+/* ============================================================ HUD */
+const elLen=document.getElementById('lenVal'), elRank=document.getElementById('rankVal'),
+      elRows=document.getElementById('rows'), elBoostWrap=document.getElementById('boostWrap'),
+      elBoost=document.getElementById('boost');
+function updateHUD(list){
+  const alive=list.filter(w=>w.alive!==false).sort((a,b)=>(b.score|0)-(a.score|0));
+  const me=alive.find(w=>w.id===myId);
+  elLen.textContent=me?me.score:'–';
+  const rank=me?alive.indexOf(me)+1:'–';
+  elRank.textContent=rank;
+  let html="";
+  alive.slice(0,5).forEach((w,i)=>{
+    html+=`<div class="row ${w.id===myId?'me':''}">
+      <span class="rk mono">${i+1}</span>
+      <span class="dot" style="color:${w.color}"></span>
+      <span class="nm">${esc(w.name)}</span>
+      <span class="sc mono">${w.score|0}</span></div>`;
+  });
+  elRows.innerHTML=html;
+  if(me){
+    elBoostWrap.style.display = role==='guest'? 'none':'block';
+    const f=clamp((me.mass-14)/60,0,1);
+    elBoost.style.transform=`scaleX(${boosting?f:1})`;
+    elBoost.style.opacity=boosting?1:.5;
+  }
+}
+function esc(s){return (s||'').replace(/[<>&]/g,'');}
+function hexA(hex,a){
+  hex=hex||"#38e8d0"; if(hex[0]!=='#')return hex;
+  const n=parseInt(hex.slice(1),16);
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+}
+
+/* ============================================================ MAIN LOOP */
+function loop(now){
+  const dt=clamp((now-last)/16.666,0.2,3); last=now;
+  if(running){
+    sim(dt);
+    if(role==='host') hostNet(now);
+    if(role==='guest') guestNet(now);
+    render();
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ============================================================ INPUT */
+function setPointer(x,y){pointer.x=x;pointer.y=y;}
+cv.addEventListener('mousemove',e=>setPointer(e.clientX,e.clientY));
+cv.addEventListener('mousedown',e=>{if(e.button===0)boosting=true;});
+addEventListener('mouseup',()=>boosting=false);
+let btnHeld=false;
+cv.addEventListener('touchstart',e=>{const t=e.touches[0];setPointer(t.clientX,t.clientY);boosting=btnHeld||e.touches.length>1;e.preventDefault();},{passive:false});
+cv.addEventListener('touchmove',e=>{const t=e.touches[0];setPointer(t.clientX,t.clientY);e.preventDefault();},{passive:false});
+cv.addEventListener('touchend',e=>{boosting=btnHeld||e.touches.length>1;},{passive:false});
+addEventListener('keydown',e=>{if(e.code==='Space'){boosting=true;e.preventDefault();}});
+addEventListener('keyup',e=>{if(e.code==='Space')boosting=false;});
+// touch boost button
+{
+  const bb=document.getElementById('boostBtn');
+  const on=e=>{btnHeld=true;boosting=true;e.preventDefault();};
+  const off=e=>{btnHeld=false;boosting=false;e.preventDefault();};
+  bb.addEventListener('touchstart',on,{passive:false});
+  bb.addEventListener('touchend',off,{passive:false});
+  bb.addEventListener('touchcancel',off,{passive:false});
+}
+
+/* ============================================================ NETWORK (PeerJS) */
+function startPeer(id){
+  return new Promise((res,rej)=>{
+    if(typeof Peer==='undefined'){rej(new Error('netlib'));return;}
+    const p=id?new Peer(id):new Peer();
+    let done=false;
+    p.on('open',pid=>{done=true;res(p);});
+    p.on('error',err=>{if(!done)rej(err);else console.warn('peer',err.type);});
+  });
+}
+// host: serialize compact snapshot
+function snapshot(){
+  const ws=[];
+  for(const w of worms.values()){
+    if(!w.alive)continue;
+    const step=Math.max(1,Math.floor(w.segs.length/40));
+    const segs=[];
+    for(let i=0;i<w.segs.length;i+=step)segs.push([Math.round(w.segs[i].x),Math.round(w.segs[i].y)]);
+    ws.push({id:w.id,name:w.name,color:w.color,x:Math.round(w.x),y:Math.round(w.y),
+      angle:+w.angle.toFixed(2),score:w.score,mass:Math.round(w.mass),
+      boosting:w.boosting,segs,alive:true,r:+w.r.toFixed(1)});
+  }
+  // only food near any human for bandwidth
+  const fd=[];
+  for(let i=0;i<foods.length;i+=1){const f=foods[i]; fd.push([Math.round(f.x),Math.round(f.y),+(f.r||3).toFixed(1),f.c,f.big?1:0]);}
+  return {t:'state',worms:ws,food:fd};
+}
+function hydrate(snap){
+  // rebuild guest-side render structures
+  const ws=snap.worms.map(w=>({
+    id:w.id,name:w.name,color:w.color,x:w.x,y:w.y,angle:w.angle,score:w.score,
+    mass:w.mass,boosting:w.boosting,alive:true,r:w.r,
+    segs:w.segs.map(s=>({x:s[0],y:s[1]}))
+  }));
+  const food=snap.food.map(f=>({x:f[0],y:f[1],r:f[2],c:f[3],big:f[4]===1}));
+  netState={worms:ws,food};
+}
+function hostNet(now){
+  if(now-lastBroadcast>55){
+    lastBroadcast=now;
+    const snap=snapshot();
+    const buf=JSON.stringify(snap);
+    for(const c of conns){ if(c.open)try{c.send(buf);}catch(e){} }
+  }
+}
+function guestNet(now){
+  if(!hostConn||!hostConn.open)return;
+  if(now-lastInputSent>50){
+    lastInputSent=now;
+    const me=netState&&netState.worms.find(w=>w.id===myId);
+    let a=0;
+    if(me){const wx=cam.x+(pointer.x-VW/2)/cam.zoom, wy=cam.y+(pointer.y-VH/2)/cam.zoom;
+      a=Math.atan2(wy-me.y,wx-me.x);}
+    try{hostConn.send(JSON.stringify({t:'input',a:+a.toFixed(3),b:boosting}));}catch(e){}
+  }
+}
+
+/* ============================================================ UI FLOW */
+const $=id=>document.getElementById(id);
+function show(id){['menu','host','join','dead'].forEach(m=>$(m).classList.add('hidden'));
+  if(id)$(id).classList.remove('hidden');}
+function startHUD(){ $('hud').classList.remove('hidden'); lockLandscape(); }
+// on touch devices, try fullscreen + landscape lock (Android Chrome supports it;
+// iOS ignores it and the rotate overlay covers that case)
+function lockLandscape(){
+  if(!matchMedia('(pointer:coarse)').matches)return;
+  const el=document.documentElement;
+  const fs=el.requestFullscreen||el.webkitRequestFullscreen;
+  Promise.resolve(fs&&fs.call(el)).then(()=>{
+    if(screen.orientation&&screen.orientation.lock)
+      screen.orientation.lock('landscape').catch(()=>{});
+  }).catch(()=>{});
+}
+
+function initWorld(){
+  worms.clear(); foods=[]; frame=0;
+  // seed a world that's already underway: a few giants, some mid, some newcomers
+  for(let i=0;i<BOT_TARGET;i++){
+    const t=i/BOT_TARGET;
+    let m;
+    if(t<0.12) m=rand(300,520);      // apex worms
+    else if(t<0.30) m=rand(150,290);  // large
+    else if(t<0.55) m=rand(70,140);   // mid
+    else if(t<0.78) m=rand(28,60);    // small
+    else m=rand(10,18);               // fresh
+    addBot(m);
+  }
+  topUp(); // fills food (bots already at target, so none added here)
+}
+function spawnMe(){
+  const w=makeWorm(myId,myName,COLORS[0],false);
+  w.isPlayer=true; worms.set(myId,w);
+  cam.x=w.x;cam.y=w.y;
+}
+
+/* ---- solo ---- */
+$('soloBtn').onclick=()=>{
+  myName=($('nameIn').value||'잠수부').trim().slice(0,14)||'잠수부';
+  myId='you'; role='solo';
+  initWorld(); spawnMe(); show(null); startHUD();
+  elBoostWrap.style.display='block';
+  running=true;
+};
+
+/* ---- host ---- */
+$('hostBtn').onclick=async()=>{
+  myName=($('nameIn').value||'잠수부').trim().slice(0,14)||'잠수부';
+  show('host'); $('hostCode').textContent='·····'; $('hostErr').textContent='';
+  const code=shortId();
+  try{
+    peer=await startPeer('AW-'+code);
+    $('hostCode').textContent=code;
+    role='host'; myId='host'; initWorld();
+    peer.on('connection',c=>{
+      c.on('open',()=>{
+        if(conns.length>=MAX_GUESTS){
+          try{c.send(JSON.stringify({t:'full'}));}catch(e){}
+          setTimeout(()=>{try{c.close();}catch(e){}},300);
+          return;
+        }
+        conns.push(c);
+        // assign a worm with a distinct color
+        const col=COLORS[(conns.length)%COLORS.length];
+        const gw=makeWorm(c.peer,'잠수부',col,false);
+        gw.isPlayer=false; worms.set(c.peer,gw);
+        c.send(JSON.stringify({t:'welcome',id:c.peer,world:R_WORLD}));
+        renderRoster();
+      });
+      c.on('data',d=>{
+        let m; try{m=JSON.parse(d);}catch(e){return;}
+        if(m.t==='input'){const gw=worms.get(c.peer); if(gw){gw.input.a=m.a;gw.input.b=m.b; if(!gw.alive){/*respawn*/const p=spawnPoint();Object.assign(gw,makeWorm(c.peer,gw.name,gw.color,false));}}}
+        if(m.t==='name'){const gw=worms.get(c.peer);if(gw)gw.name=(''+m.name).slice(0,14);renderRoster();}
+      });
+      c.on('close',()=>{conns=conns.filter(x=>x!==c);worms.delete(c.peer);renderRoster();});
+    });
+  }catch(err){
+    $('hostErr').textContent = err&&err.message==='netlib'
+      ? '이 환경에서 멀티 라이브러리가 차단됐어요. 솔로는 가능하며, 파일을 배포하면 방 기능을 쓸 수 있어요.'
+      : '방을 열지 못했어요 (네트워크/샌드박스). 솔로로 플레이하거나, 미리보기 밖에서 파일을 실행해 보세요.';
+  }
+};
+function renderRoster(){
+  const humans=conns.length;
+  $('hostRoster').innerHTML = `플레이어 <b>${humans+1}</b>/8명 접속 중 `
+    +`<span>· 빈자리는 봇이 채웁니다</span>`;
+}
+$('hostStart').onclick=()=>{ spawnMe(); show(null); startHUD();
+  running=true; };
+$('hostBack').onclick=()=>{ cleanupNet(); show('menu'); };
+$('hostCode').onclick=()=>{const t=$('hostCode').textContent;navigator.clipboard&&navigator.clipboard.writeText(t);
+  $('hostCode').textContent=t+' ✓'; setTimeout(()=>$('hostCode').textContent=t,800);};
+
+/* ---- join ---- */
+$('joinBtn').onclick=()=>{ myName=($('nameIn').value||'잠수부').trim().slice(0,14)||'잠수부'; show('join'); $('joinErr').textContent=''; };
+$('joinBack').onclick=()=>{ cleanupNet(); show('menu'); };
+$('joinGo').onclick=async()=>{
+  const code=($('codeIn').value||'').trim().toUpperCase();
+  if(code.length<4){$('joinErr').textContent='5자리 방 코드를 입력하세요.';return;}
+  $('joinErr').textContent='접속 중…';
+  try{
+    peer=await startPeer();
+    role='guest';
+    const c=peer.connect('AW-'+code,{reliable:false});
+    hostConn=c;
+    let opened=false;
+    const to=setTimeout(()=>{if(!opened)$('joinErr').textContent='해당 코드의 방을 찾지 못했어요.';},8000);
+    c.on('open',()=>{opened=true;clearTimeout(to);
+      c.send(JSON.stringify({t:'name',name:myName}));});
+    c.on('data',d=>{
+      let m;try{m=JSON.parse(d);}catch(e){return;}
+      if(m.t==='full'){ $('joinErr').textContent='방이 가득 찼어요 (최대 8명).'; return; }
+      if(m.t==='welcome'){ myId=m.id; show(null); startHUD(); running=true; }
+      else if(m.t==='state'){
+        hydrate(m);
+        const meNow=netState.worms.some(w=>w.id===myId);
+        if(running && guestWasAlive && !meNow){ running=true; onPlayerDead(guestLastScore); }
+        if(meNow){ guestWasAlive=true; guestLastScore=(netState.worms.find(w=>w.id===myId)||{}).score||guestLastScore; }
+      }
+    });
+    c.on('error',()=>{$('joinErr').textContent='연결 실패 (샌드박스가 P2P를 막을 수 있어요). 배포 버전에서 시도해 보세요.';});
+    c.on('close',()=>{ if(running){ running=false; onPlayerDead( (netState&&netState.worms.find(w=>w.id===myId)||{}).score||0 ); } });
+  }catch(err){
+    $('joinErr').textContent = err&&err.message==='netlib'
+      ? '멀티 라이브러리가 차단됐어요. 배포 버전에서 시도해 보세요.'
+      : '연결하지 못했어요. 미리보기 샌드박스가 P2P를 막을 수 있어요 — 배포해서 테스트해 보세요.';
+  }
+};
+
+/* ---- death / respawn ---- */
+function onPlayerDead(score){
+  $('deadScore').textContent=score|0;
+  show('dead');
+}
+$('respawn').onclick=()=>{
+  show(null);
+  if(role==='guest'){ // host respawns this worm on the next input frame
+    guestWasAlive=false; running=true; return;
+  }
+  spawnMe(); running=true;
+};
+$('quit').onclick=()=>{ running=false; cleanupNet(); $('hud').classList.add('hidden');
+  worms.clear(); foods=[]; netState=null; role='solo'; show('menu'); };
+
+function cleanupNet(){
+  try{conns.forEach(c=>c.close());}catch(e){}
+  try{hostConn&&hostConn.close();}catch(e){}
+  try{peer&&peer.destroy();}catch(e){}
+  conns=[];hostConn=null;peer=null;
+}
+
+/* prefill a fun name */
+const ENG=['nova','drift','echo','viper','lumen','pixel','dash','orca','zest','rook'];
+$('nameIn').value=ENG[(Math.random()*ENG.length)|0]+'_'+((Math.random()*90+10)|0);
+</script>

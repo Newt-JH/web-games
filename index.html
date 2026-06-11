@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Web Games</title>
+<style>
+  :root{ --bg:#0a1420; --panel:#13243a; --line:#24405e; --ink:#e6f0fa; --dim:#8aa3bd; --glow:#38e8d0; }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{min-height:100vh;background:radial-gradient(1200px 800px at 50% -10%,#15304a,var(--bg));
+    color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2rem;padding:2rem}
+  h1{font-size:clamp(1.8rem,5vw,3rem);letter-spacing:.02em}
+  p.sub{color:var(--dim);margin-top:.4rem}
+  .grid{display:grid;gap:1.25rem;width:100%;max-width:720px;
+    grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  a.card{display:block;text-decoration:none;color:inherit;background:var(--panel);
+    border:1px solid var(--line);border-radius:16px;padding:1.5rem;transition:.15s;
+    box-shadow:0 8px 30px rgba(0,0,0,.35)}
+  a.card:hover{transform:translateY(-4px);border-color:var(--glow);box-shadow:0 12px 40px rgba(56,232,208,.18)}
+  a.card h2{font-size:1.3rem;margin-bottom:.4rem}
+  a.card span{color:var(--dim);font-size:.95rem}
+  footer{color:var(--dim);font-size:.85rem}
+</style>
+</head>
+<body>
+  <header style="text-align:center">
+    <h1>🎮 Web Games</h1>
+    <p class="sub">브라우저에서 바로 즐기는 미니 게임 모음</p>
+  </header>
+  <main class="grid">
+    <a class="card" href="./abyssal-worms/">
+      <h2>🪱 Abyssal Worms</h2>
+      <span>심해 발광 슬리더 배틀 — 봇 &amp; P2P 멀티플레이</span>
+    </a>
+    <a class="card" href="./balloon-defense/">
+      <h2>🎈 벌룬 디펜스</h2>
+      <span>풍선을 막아내는 타워 디펜스</span>
+    </a>
+  </main>
+  <footer>Deployed with GitHub Pages</footer>
+</body>
+</html>
