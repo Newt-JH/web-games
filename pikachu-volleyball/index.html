@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<!-- Pika Volley — 피카츄풍 배구. 혼자(AI) / 방 만들기 / 방 참가(P2P). 캔버스 드로잉, 외부 에셋 없음. -->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>피카 발리 — 배구 (1인/온라인)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<style>
+  :root{ --bg:#0a1420; --panel:#13243a; --line:#24405e; --ink:#e6f0fa; --dim:#8aa3bd; --glow:#38e8d0; }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{background:radial-gradient(1200px 800px at 50% -10%,#15304a,var(--bg));
+    color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:14px;overflow:hidden}
+  #wrap{position:relative;width:min(96vw,864px)}
+  canvas{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line);
+    box-shadow:0 12px 40px rgba(0,0,0,.45);background:#bfe3f2;touch-action:none}
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(8,16,26,.78);backdrop-filter:blur(3px);border-radius:12px;padding:18px}
+  .overlay.hidden{display:none}
+  .card{width:min(92%,360px);background:var(--panel);border:1px solid var(--line);border-radius:16px;
+    padding:22px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+  .brand{font-size:1.5rem;font-weight:800;margin-bottom:4px}
+  .brand .sp{color:var(--glow)}
+  .tag{color:var(--dim);font-size:.9rem;margin-bottom:16px;line-height:1.5}
+  .btn{display:block;width:100%;margin:8px 0;padding:12px;border:none;border-radius:10px;cursor:pointer;
+    font-size:1rem;font-weight:700;background:var(--glow);color:#06241f;transition:.12s}
+  .btn:hover{filter:brightness(1.08)}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+  .btn.ghost:hover{border-color:var(--glow);color:var(--glow)}
+  .code{font-size:2rem;font-weight:800;letter-spacing:.3em;color:var(--glow);margin:10px 0;cursor:pointer}
+  .roster{color:var(--dim);font-size:.9rem;margin:8px 0 14px}
+  label{display:block;text-align:left;font-size:.85rem;color:var(--dim);margin:10px 0 4px}
+  input{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:#0c1a2b;
+    color:var(--ink);font-size:1.1rem;text-align:center;letter-spacing:.2em;text-transform:uppercase}
+  .err{color:#ff7a7a;font-size:.85rem;min-height:1.1em;margin-top:8px}
+  .hint{color:var(--dim);font-size:.78rem;margin-top:14px;line-height:1.5}
+  /* touch controls */
+  #touch{position:absolute;inset:0;display:none;pointer-events:none}
+  #touch.on{display:block}
+  .tbtn{position:absolute;bottom:14px;width:64px;height:64px;border-radius:50%;
+    background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.4);color:#fff;
+    font-size:1.5rem;display:flex;align-items:center;justify-content:center;pointer-events:auto;user-select:none}
+  .tbtn:active{background:rgba(56,232,208,.45)}
+  #tL{left:14px}#tR{left:90px}#tU{right:90px}#tH{right:14px;background:rgba(255,120,90,.25)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="cv" width="864" height="608"></canvas>
+
+  <!-- touch controls -->
+  <div id="touch">
+    <div class="tbtn" id="tL">◀</div>
+    <div class="tbtn" id="tR">▶</div>
+    <div class="tbtn" id="tU">▲</div>
+    <div class="tbtn" id="tH">💥</div>
+  </div>
+
+  <!-- main menu -->
+  <div id="menu" class="overlay">
+    <div class="card">
+      <div class="brand">🏐 피카 <span class="sp">발리</span></div>
+      <div class="tag">먼저 15점! 점프해서 공을 상대 코트에 떨어뜨리세요.</div>
+      <button class="btn" id="soloBtn">🤖 혼자 (AI 대전)</button>
+      <button class="btn ghost" id="hostBtn">방 만들기</button>
+      <button class="btn ghost" id="joinBtn">방 참가</button>
+      <div class="hint">← → 이동 · ↑ 점프 · 스페이스 스매시<br>(점프 중 스매시 = 강타!)</div>
+    </div>
+  </div>
+
+  <!-- host lobby -->
+  <div id="host" class="overlay hidden">
+    <div class="card">
+      <div class="brand">방이 <span class="sp">열렸어요</span></div>
+      <div class="tag">상대에게 방 코드를 알려주세요.</div>
+      <div class="code" id="hostCode" title="눌러서 복사">·····</div>
+      <div class="roster" id="hostRoster">상대를 기다리는 중… (없으면 AI와 시작)</div>
+      <button class="btn" id="hostStart">시작</button>
+      <button class="btn ghost" id="hostBack">뒤로</button>
+      <div class="err" id="hostErr"></div>
+    </div>
+  </div>
+
+  <!-- join -->
+  <div id="join" class="overlay hidden">
+    <div class="card">
+      <div class="brand">방 <span class="sp">참가하기</span></div>
+      <div class="tag">호스트의 방 코드를 입력하면 같은 코트로 들어갑니다.</div>
+      <label>방 코드</label>
+      <input id="codeIn" maxlength="5" placeholder="ABCDE" autocomplete="off">
+      <button class="btn" id="joinGo">접속</button>
+      <button class="btn ghost" id="joinBack">뒤로</button>
+      <div class="err" id="joinErr"></div>
+    </div>
+  </div>
+
+  <!-- game over -->
+  <div id="over" class="overlay hidden">
+    <div class="card">
+      <div class="brand" id="overTitle">승리! 🏆</div>
+      <div class="tag" id="overScore">15 : 0</div>
+      <button class="btn" id="again">다시</button>
+      <button class="btn ghost" id="quit">메뉴로</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================ CONSTANTS */
+const VW=432, VH=304, SCALE=2;
+const GROUND_Y=288;            // top of the sand
+const PLAYER_R=18, BALL_R=9;
+const NET_X=216, NET_HALF=3, NET_TOP=GROUND_Y-92;   // 196
+const P_GRAV=0.85, JUMP=-13.6, MOVE=4.3;
+const B_GRAV=0.38;
+const MAX_SCORE=15;
+const STEP=1000/25;            // 25fps physics (원작 스펙)
+const TAU=Math.PI*2;
+const COL_L='#f6d743', COL_R='#7fd0ff';   // host=yellow, guest/AI=blue
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const r1=v=>Math.round(v);
+
+/* ============================================================ STATE */
+let role='solo';               // 'solo' | 'host' | 'guest'
+let running=false, frame=0, acc=0, lastT=0;
+let peer=null, guestConn=null, hostConn=null;
+let guestInput={left:false,right:false,up:false,hit:false};
+let net=null;                  // guest: latest snapshot
+// interpolation render targets (guest)
+const gv={pLx:108,pLy:270,pRx:324,pRy:270,bx:216,by:90};
+
+const pL={x:108,y:270,vx:0,vy:0,onGround:true,lastHit:-99};
+const pR={x:324,y:270,vx:0,vy:0,onGround:true,lastHit:-99};
+const ball={x:216,y:90,vx:0,vy:0,lastHit:null,lastHitF:-99};
+const state={scoreL:0,scoreR:0,phase:'play',server:'L',winner:'',pointTimer:0};
+
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+
+/* ============================================================ INPUT */
+const keys={};
+addEventListener('keydown',e=>{ if(['ArrowLeft','ArrowRight','ArrowUp',' '].includes(e.key))e.preventDefault(); keys[e.key]=true; });
+addEventListener('keyup',e=>{ keys[e.key]=false; });
+const touch={left:false,right:false,up:false,hit:false};
+function bindTouch(id,prop){
+  const el=document.getElementById(id);
+  const on=e=>{e.preventDefault();touch[prop]=true;};
+  const off=e=>{e.preventDefault();touch[prop]=false;};
+  el.addEventListener('touchstart',on,{passive:false});
+  el.addEventListener('touchend',off);el.addEventListener('touchcancel',off);
+  el.addEventListener('mousedown',on);el.addEventListener('mouseup',off);el.addEventListener('mouseleave',off);
+}
+bindTouch('tL','left');bindTouch('tR','right');bindTouch('tU','up');bindTouch('tH','hit');
+
+function keyInput(){
+  return {
+    left:  !!(keys['ArrowLeft']||keys['a']||keys['A']||touch.left),
+    right: !!(keys['ArrowRight']||keys['d']||keys['D']||touch.right),
+    up:    !!(keys['ArrowUp']||keys['w']||keys['W']||touch.up),
+    hit:   !!(keys[' ']||keys['Enter']||keys['j']||keys['J']||touch.hit),
+  };
+}
+
+/* ============================================================ AI */
+function aiInput(){
+  const p=pR, b=ball, inp={left:false,right:false,up:false,hit:false};
+  if(state.phase!=='play') return inp;
+  // ready position vs chase
+  let target = (b.x>NET_X-30 || b.vx>0) ? b.x + b.vx*5 : NET_X+90;
+  target = clamp(target, NET_X+28, VW-26);
+  if(p.x < target-7) inp.right=true;
+  else if(p.x > target+7) inp.left=true;
+  const dx=Math.abs(b.x-p.x);
+  // jump to meet a high ball on its side
+  if(p.onGround && dx<58 && b.y<p.y-8 && b.y>50 && b.x>NET_X-20) inp.up=true;
+  // strike when close
+  if(dx<42 && Math.abs(b.y-p.y)<54){ inp.hit=true; if(b.x>p.x) inp.right=true; else inp.left=true; }
+  return inp;
+}
+
+/* ============================================================ PHYSICS */
+function inputFor(side){
+  if(side==='L') return keyInput();
+  // right side
+  if(role==='solo') return aiInput();
+  if(role==='host') return guestConn ? guestInput : aiInput();
+  return {left:false,right:false,up:false,hit:false};
+}
+
+function movePlayer(p,inp,side){
+  p.vx = (inp.right?MOVE:0) - (inp.left?MOVE:0);
+  if(inp.up && p.onGround){ p.vy=JUMP; p.onGround=false; }
+  p.vy += P_GRAV;
+  p.x += p.vx; p.y += p.vy;
+  const minX = side==='L' ? PLAYER_R : NET_X+NET_HALF+PLAYER_R;
+  const maxX = side==='L' ? NET_X-NET_HALF-PLAYER_R : VW-PLAYER_R;
+  p.x = clamp(p.x,minX,maxX);
+  const floor=GROUND_Y-PLAYER_R;
+  if(p.y>=floor){ p.y=floor; p.vy=0; p.onGround=true; }
+}
+
+function collideNet(){
+  if(ball.y+BALL_R>NET_TOP && ball.x>NET_X-NET_HALF-BALL_R && ball.x<NET_X+NET_HALF+BALL_R){
+    if(ball.y<NET_TOP){ ball.y=NET_TOP-BALL_R; ball.vy=-Math.abs(ball.vy)*0.7; ball.vx+=(ball.x<NET_X?-.6:.6); }
+    else if(ball.x<NET_X){ ball.x=NET_X-NET_HALF-BALL_R; ball.vx=-Math.abs(ball.vx)*0.85; }
+    else { ball.x=NET_X+NET_HALF+BALL_R; ball.vx=Math.abs(ball.vx)*0.85; }
+  }
+}
+
+function playerBall(p,inp,side){
+  const dx=ball.x-p.x, dy=ball.y-p.y, d=Math.hypot(dx,dy)||0.001, rad=PLAYER_R+BALL_R;
+  if(d>=rad) return;
+  if(ball.lastHit===side && frame-ball.lastHitF<5) return;   // anti double-hit
+  const nx=dx/d, ny=dy/d, dir=side==='L'?1:-1;
+  ball.x=p.x+nx*rad; ball.y=p.y+ny*rad;
+  if(inp.hit){
+    if(!p.onGround){ ball.vx=dir*15+p.vx*0.4; ball.vy=6; }      // smash (downward)
+    else { ball.vx=dir*10; ball.vy=-9; }                        // ground power
+  } else {
+    ball.vx = nx*5 + p.vx*0.5 + dir*2;
+    ball.vy = Math.min(ny*6,-7.5) + p.vy*0.25;                  // bump always arcs up
+  }
+  ball.lastHit=side; ball.lastHitF=frame;
+}
+
+function serve(side){
+  pL.x=108;pL.y=GROUND_Y-PLAYER_R;pL.vx=pL.vy=0;pL.onGround=true;
+  pR.x=324;pR.y=GROUND_Y-PLAYER_R;pR.vx=pR.vy=0;pR.onGround=true;
+  ball.x = side==='L'?108:324; ball.y=72; ball.vx=0; ball.vy=0;
+  ball.lastHit=null; state.phase='play';
+}
+function resetMatch(){ state.scoreL=0;state.scoreR=0;state.winner='';frame=0; serve('L'); }
+function point(scorer){
+  state['score'+scorer]++;
+  if(state['score'+scorer]>=MAX_SCORE){ state.phase='over'; state.winner=scorer; running=false; showOver(); }
+  else { state.phase='point'; state.server=scorer; state.pointTimer=28; }
+}
+
+function stepGame(){
+  if(state.phase==='over') return;
+  frame++;
+  const inL=inputFor('L'), inR=inputFor('R');
+  movePlayer(pL,inL,'L'); movePlayer(pR,inR,'R');
+  if(state.phase==='point'){ if(--state.pointTimer<=0) serve(state.server); return; }
+  // play
+  ball.vy+=B_GRAV; ball.x+=ball.vx; ball.y+=ball.vy;
+  if(ball.x<BALL_R){ball.x=BALL_R;ball.vx=Math.abs(ball.vx)*0.9;}
+  if(ball.x>VW-BALL_R){ball.x=VW-BALL_R;ball.vx=-Math.abs(ball.vx)*0.9;}
+  if(ball.y<BALL_R){ball.y=BALL_R;ball.vy=Math.abs(ball.vy)*0.8;}
+  collideNet();
+  playerBall(pL,inL,'L'); playerBall(pR,inR,'R');
+  if(ball.y>GROUND_Y-BALL_R){ ball.y=GROUND_Y-BALL_R; point(ball.x<NET_X?'R':'L'); }
+}
+
+/* ============================================================ RENDER */
+function drawPika(x,y,face,col,airborne){
+  ctx.save(); ctx.translate(x,y); ctx.scale(face,1);
+  // ears
+  ctx.fillStyle=col;
+  ctx.beginPath();ctx.moveTo(-7,-PLAYER_R+3);ctx.lineTo(-13,-PLAYER_R-15);ctx.lineTo(-1,-PLAYER_R-1);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(7,-PLAYER_R+3);ctx.lineTo(13,-PLAYER_R-13);ctx.lineTo(2,-PLAYER_R-1);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#2b2b2b';
+  ctx.beginPath();ctx.moveTo(-13,-PLAYER_R-15);ctx.lineTo(-9,-PLAYER_R-6);ctx.lineTo(-6,-PLAYER_R-11);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(13,-PLAYER_R-13);ctx.lineTo(10,-PLAYER_R-5);ctx.lineTo(7,-PLAYER_R-10);ctx.closePath();ctx.fill();
+  // body
+  ctx.fillStyle=col;
+  ctx.beginPath();ctx.ellipse(0,0,PLAYER_R,PLAYER_R*0.94,0,0,TAU);ctx.fill();
+  // feet
+  ctx.fillStyle='#caa62e';
+  const fy=airborne?PLAYER_R*0.5:PLAYER_R*0.82;
+  ctx.beginPath();ctx.ellipse(-7,fy,5,3.4,0,0,TAU);ctx.fill();
+  ctx.beginPath();ctx.ellipse(7,fy,5,3.4,0,0,TAU);ctx.fill();
+  // cheeks
+  ctx.fillStyle='#e8483d';
+  ctx.beginPath();ctx.arc(-9,4,3.3,0,TAU);ctx.fill();
+  ctx.beginPath();ctx.arc(9,4,3.3,0,TAU);ctx.fill();
+  // eyes
+  ctx.fillStyle='#1c1c1c';
+  ctx.beginPath();ctx.arc(-6,-4,2.7,0,TAU);ctx.fill();
+  ctx.beginPath();ctx.arc(7,-4,2.7,0,TAU);ctx.fill();
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.arc(-5,-5,1,0,TAU);ctx.fill();
+  ctx.beginPath();ctx.arc(8,-5,1,0,TAU);ctx.fill();
+  // nose/mouth
+  ctx.strokeStyle='#1c1c1c';ctx.lineWidth=1;
+  ctx.beginPath();ctx.arc(1,3,3,0.12*Math.PI,0.88*Math.PI);ctx.stroke();
+  ctx.restore();
+}
+function shadow(x,w){
+  ctx.fillStyle='rgba(0,0,0,.18)';
+  ctx.beginPath();ctx.ellipse(x,GROUND_Y+4,w,4,0,0,TAU);ctx.fill();
+}
+function drawBall(x,y){
+  ctx.save();ctx.translate(x,y);
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,0,BALL_R,0,TAU);ctx.fill();
+  ctx.strokeStyle='#c9d4dc';ctx.lineWidth=1;
+  ctx.beginPath();ctx.arc(0,0,BALL_R,0,TAU);ctx.stroke();
+  ctx.beginPath();ctx.arc(-3,-2,BALL_R,0.2,1.4);ctx.stroke();
+  ctx.beginPath();ctx.arc(4,3,BALL_R,3.2,4.4);ctx.stroke();
+  ctx.restore();
+}
+function render(s){
+  ctx.setTransform(SCALE,0,0,SCALE,0,0);
+  // sky
+  const sky=ctx.createLinearGradient(0,0,0,GROUND_Y);
+  sky.addColorStop(0,'#9fd6f0');sky.addColorStop(1,'#d9f0fb');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,VW,GROUND_Y);
+  // sand
+  const sand=ctx.createLinearGradient(0,GROUND_Y,0,VH);
+  sand.addColorStop(0,'#e9d39a');sand.addColorStop(1,'#d4b877');
+  ctx.fillStyle=sand;ctx.fillRect(0,GROUND_Y,VW,VH-GROUND_Y);
+  // net
+  ctx.fillStyle='#e9eef2';ctx.fillRect(NET_X-NET_HALF,NET_TOP,NET_HALF*2,GROUND_Y-NET_TOP);
+  ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1;
+  for(let y=NET_TOP+4;y<GROUND_Y;y+=6){ctx.beginPath();ctx.moveTo(NET_X-NET_HALF,y);ctx.lineTo(NET_X+NET_HALF,y);ctx.stroke();}
+  // shadows
+  shadow(s.pLx,PLAYER_R);shadow(s.pRx,PLAYER_R);shadow(s.bx,BALL_R*0.8);
+  // entities
+  drawPika(s.pLx,s.pLy,1,COL_L,s.pLy<GROUND_Y-PLAYER_R-1);
+  drawPika(s.pRx,s.pRy,-1,COL_R,s.pRy<GROUND_Y-PLAYER_R-1);
+  drawBall(s.bx,s.by);
+  // score
+  ctx.fillStyle='#0c2a3a';ctx.font='bold 22px system-ui';ctx.textAlign='center';
+  ctx.fillText(s.sl, VW/2-34, 30);
+  ctx.fillText(s.sr, VW/2+34, 30);
+  ctx.fillStyle='#0c2a3a';ctx.font='12px system-ui';ctx.fillText('15점 선취', VW/2, 18);
+  ctx.fillStyle=COL_L;ctx.beginPath();ctx.arc(VW/2-58,24,5,0,TAU);ctx.fill();
+  ctx.fillStyle=COL_R;ctx.beginPath();ctx.arc(VW/2+58,24,5,0,TAU);ctx.fill();
+  if(s.phase==='point'){ ctx.fillStyle='rgba(12,42,58,.85)';ctx.font='bold 16px system-ui';
+    ctx.fillText((s.server==='L'?'왼쪽':'오른쪽')+' 서브', VW/2, VH/2); }
+}
+
+/* ============================================================ MAIN LOOP */
+function frameLoop(now){
+  requestAnimationFrame(frameLoop);
+  if(!lastT) lastT=now;
+  const dt=Math.min(now-lastT,200); lastT=now;
+  if(running && role!=='guest'){
+    acc+=dt; let n=0;
+    while(acc>=STEP && n<5){ stepGame(); acc-=STEP; n++; }
+    if(role==='host') hostBroadcast(now);
+  }
+  if(role==='guest'){ guestSend(now); }
+  // build render snapshot
+  let s;
+  if(role==='guest'){
+    if(net){ // ease toward latest snapshot
+      gv.pLx+=(net.pL[0]-gv.pLx)*0.4; gv.pLy+=(net.pL[1]-gv.pLy)*0.4;
+      gv.pRx+=(net.pR[0]-gv.pRx)*0.4; gv.pRy+=(net.pR[1]-gv.pRy)*0.4;
+      gv.bx +=(net.b[0]-gv.bx)*0.5;   gv.by +=(net.b[1]-gv.by)*0.5;
+    }
+    s={pLx:gv.pLx,pLy:gv.pLy,pRx:gv.pRx,pRy:gv.pRy,bx:gv.bx,by:gv.by,
+       sl:net?net.s[0]:0, sr:net?net.s[1]:0, phase:net?net.ph:'play', server:net?net.sv:'L'};
+  } else {
+    s={pLx:pL.x,pLy:pL.y,pRx:pR.x,pRy:pR.y,bx:ball.x,by:ball.y,
+       sl:state.scoreL, sr:state.scoreR, phase:state.phase, server:state.server};
+  }
+  render(s);
+}
+requestAnimationFrame(frameLoop);
+
+/* ============================================================ NETWORK (PeerJS) */
+function startPeer(id){
+  return new Promise((res,rej)=>{
+    if(typeof Peer==='undefined'){rej(new Error('netlib'));return;}
+    const p=id?new Peer(id):new Peer();
+    let done=false;
+    p.on('open',()=>{done=true;res(p);});
+    p.on('error',err=>{if(!done)rej(err);else console.warn('peer',err.type);});
+  });
+}
+function hostSnapshot(){
+  return {t:'state',
+    pL:[r1(pL.x),r1(pL.y)], pR:[r1(pR.x),r1(pR.y)], b:[r1(ball.x),r1(ball.y)],
+    s:[state.scoreL,state.scoreR], ph:state.phase, sv:state.server, w:state.winner};
+}
+function hostBroadcast(){
+  if(!guestConn||!guestConn.open) return;
+  try{ guestConn.send(JSON.stringify(hostSnapshot())); }catch(e){}
+}
+let lastSent=0;
+function guestSend(now){
+  if(!hostConn||!hostConn.open) return;
+  if(now-lastSent<33) return; lastSent=now;
+  const k=keyInput();
+  try{ hostConn.send(JSON.stringify({t:'input',l:k.left,r:k.right,u:k.up,h:k.hit})); }catch(e){}
+}
+
+/* ============================================================ UI FLOW */
+const $=id=>document.getElementById(id);
+function show(id){['menu','host','join','over'].forEach(m=>$(m).classList.add('hidden')); if(id)$(id).classList.remove('hidden');}
+function startHUD(){ if(matchMedia('(pointer:coarse)').matches) $('touch').classList.add('on'); }
+function shortId(){ const c='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s=''; for(let i=0;i<5;i++)s+=c[(Math.random()*c.length)|0]; return s; }
+
+/* ---- solo ---- */
+$('soloBtn').onclick=()=>{ role='solo'; resetMatch(); show(null); startHUD(); running=true; };
+
+/* ---- host ---- */
+$('hostBtn').onclick=async()=>{
+  show('host'); $('hostCode').textContent='·····'; $('hostErr').textContent='';
+  const code=shortId();
+  try{
+    peer=await startPeer('PV-'+code);
+    $('hostCode').textContent=code;
+    role='host'; resetMatch();
+    peer.on('connection',c=>{
+      if(guestConn){ c.on('open',()=>{try{c.send(JSON.stringify({t:'full'}));}catch(e){} setTimeout(()=>c.close(),300);}); return; }
+      c.on('open',()=>{ guestConn=c; c.send(JSON.stringify({t:'welcome'})); renderRoster(); });
+      c.on('data',d=>{ let m;try{m=JSON.parse(d);}catch(e){return;}
+        if(m.t==='input') guestInput={left:m.l,right:m.r,up:m.u,hit:m.h}; });
+      c.on('close',()=>{ guestConn=null; guestInput={left:false,right:false,up:false,hit:false}; renderRoster(); });
+    });
+  }catch(err){
+    $('hostErr').textContent = err&&err.message==='netlib'
+      ? '이 환경에서 멀티 라이브러리가 차단됐어요. 배포 버전에서 방 기능을 쓸 수 있어요.'
+      : '방을 열지 못했어요 (네트워크/샌드박스). 혼자(AI)로 플레이해 보세요.';
+  }
+};
+function renderRoster(){ $('hostRoster').textContent = guestConn ? '상대 입장 완료! 시작하세요.' : '상대를 기다리는 중… (없으면 AI와 시작)'; }
+$('hostStart').onclick=()=>{ show(null); startHUD(); running=true; };
+$('hostBack').onclick=()=>{ cleanupNet(); role='solo'; show('menu'); };
+$('hostCode').onclick=()=>{ const t=$('hostCode').textContent.replace(' ✓','');
+  if(navigator.clipboard)navigator.clipboard.writeText(t);
+  $('hostCode').textContent=t+' ✓'; setTimeout(()=>$('hostCode').textContent=t,800); };
+
+/* ---- join ---- */
+$('joinBtn').onclick=()=>{ show('join'); $('joinErr').textContent=''; $('codeIn').value=''; };
+$('joinBack').onclick=()=>{ cleanupNet(); role='solo'; show('menu'); };
+$('joinGo').onclick=async()=>{
+  const code=($('codeIn').value||'').trim().toUpperCase();
+  if(code.length<5){ $('joinErr').textContent='5자리 방 코드를 입력하세요.'; return; }
+  $('joinErr').textContent='접속 중…';
+  try{
+    peer=await startPeer();
+    role='guest';
+    const c=peer.connect('PV-'+code); hostConn=c;
+    let opened=false;
+    const to=setTimeout(()=>{ if(!opened)$('joinErr').textContent='해당 코드의 방을 찾지 못했어요.'; },8000);
+    c.on('open',()=>{ opened=true; clearTimeout(to); });
+    c.on('data',d=>{ let m;try{m=JSON.parse(d);}catch(e){return;}
+      if(m.t==='full'){ $('joinErr').textContent='방이 가득 찼어요 (2명 정원).'; return; }
+      if(m.t==='welcome'){ show(null); startHUD(); running=true; }
+      else if(m.t==='state'){ net=m; if(m.ph==='over'){ state.winner=m.w; state.scoreL=m.s[0]; state.scoreR=m.s[1]; running=false; showOver(); } }
+    });
+    c.on('error',()=>{ $('joinErr').textContent='연결 실패 (샌드박스가 P2P를 막을 수 있어요). 배포 버전에서 시도해 보세요.'; });
+    c.on('close',()=>{ if(running){ running=false; show('menu'); cleanupNet(); role='solo'; } });
+  }catch(err){
+    $('joinErr').textContent = err&&err.message==='netlib'
+      ? '멀티 라이브러리가 차단됐어요. 배포 버전에서 시도해 보세요.'
+      : '연결하지 못했어요. 미리보기 샌드박스가 P2P를 막을 수 있어요 — 배포해서 테스트해 보세요.';
+  }
+};
+
+/* ---- game over ---- */
+function showOver(){
+  $('touch').classList.remove('on');
+  const youWon = (role==='guest') ? state.winner==='R' : state.winner==='L';
+  $('overTitle').textContent = (role==='solo')
+    ? (state.winner==='L' ? '승리! 🏆' : '패배… 😵')
+    : (youWon ? '승리! 🏆' : '패배… 😵');
+  $('overScore').textContent = state.scoreL+' : '+state.scoreR;
+  show('over');
+}
+$('again').onclick=()=>{
+  if(role==='guest'){ show('menu'); cleanupNet(); role='solo'; return; }  // host re-host not auto; back to menu
+  resetMatch(); show(null); startHUD(); running=true;
+};
+$('quit').onclick=()=>{ running=false; cleanupNet(); $('touch').classList.remove('on'); role='solo'; net=null; show('menu'); };
+
+function cleanupNet(){
+  try{guestConn&&guestConn.close();}catch(e){}
+  try{hostConn&&hostConn.close();}catch(e){}
+  try{peer&&peer.destroy();}catch(e){}
+  guestConn=null;hostConn=null;peer=null;net=null;
+}
+</script>
+</body>
+</html>
